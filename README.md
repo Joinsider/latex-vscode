@@ -1,12 +1,12 @@
 # TeX Pod – LaTeX mit Podman für VS Code
 
-Baut LaTeX-Projekte in einem **Podman-Container** (TeX Live) und zeigt das PDF live neben dem Editor oder als Vollbild. Eine lokale TeX-Installation ist nicht nötig.
+Baut LaTeX-Projekte in einem **Podman- oder Docker-Container** (TeX Live) und zeigt das PDF live neben dem Editor oder als Vollbild. Eine lokale TeX-Installation ist nicht nötig.
 
 ## Funktionen
 
 | | |
 |---|---|
-| **Build im Container** | Ein dauerhaft laufender Container pro Projekt, das Projekt liegt in einem Podman-Volume (schnelles VM-Dateisystem, wie bei `build-fast.sh`). Pro Build werden nur geänderte Dateien übertragen, `latexmk` arbeitet inkrementell. |
+| **Build im Container** | Ein dauerhaft laufender Container pro Projekt, das Projekt liegt in einem Volume der Engine (schnelles Dateisystem in der VM, keine langsamen Bind-Mounts). Pro Build werden nur geänderte Dateien übertragen, `latexmk` arbeitet inkrementell. |
 | **Auto-Build** | Beim Speichern (Standard) oder schon beim Tippen (`texpod.autoBuild = onChange`). Speichert man `kapitel/x.tex`, wird automatisch `main.tex` gebaut. |
 | **PDF-Vorschau** | pdf.js-Ansicht rechts daneben oder als Vollbild (`⌘⌥F`). Behält beim Neuladen die Position, Zoom per ⌘+Mausrad, Dunkelmodus. |
 | **SyncTeX** | `⌘`+Klick oder Doppelklick im PDF springt zur Quellzeile. `⌘⌥.` im Editor zeigt die aktuelle Zeile im PDF. |
@@ -19,17 +19,30 @@ Sprachfeatures (Autovervollständigung, `\ref`/`\cite`, Snippets) liefert **LaTe
 
 ## Tastenkürzel
 
-| Kürzel (macOS) | Aktion |
-|---|---|
-| `⌘⌥Enter` | Bauen |
-| `⌘⌥.` | Aktuelle Zeile im PDF zeigen |
-| `⌘⌥F` | Vorschau als Vollbild umschalten |
-| `⌘⌥M` | Symbolsuche fokussieren |
+| macOS | Windows / Linux | Aktion |
+|---|---|---|
+| `⌘⌥Enter` | `Strg+Alt+Enter` | Bauen |
+| `⌘⌥.` | `Strg+Alt+.` | Aktuelle Zeile im PDF zeigen |
+| `⌘⌥F` | `Strg+Alt+F` | Vorschau als Vollbild umschalten |
+| `⌘⌥M` | `Strg+Alt+M` | Symbolsuche fokussieren |
+
+In der PDF-Vorschau gilt `⌘` auf macOS und `Strg` auf Windows/Linux (Klick zur Quelle, Zoom).
 
 ## Voraussetzungen
 
-- Podman (macOS: `brew install podman && podman machine init && podman machine start`)
-- Das TeX-Live-Image wird beim ersten Build automatisch geladen, falls es fehlt (mehrere GB).
+Eine Container-Engine, **Podman** (empfohlen) oder **Docker**. TeX selbst muss nicht installiert sein.
+
+| System | Installation |
+|---|---|
+| macOS | `brew install podman && podman machine init && podman machine start` (oder [Podman Desktop](https://podman-desktop.io)) |
+| Windows | [Podman Desktop](https://podman-desktop.io) bzw. `winget install RedHat.Podman`, danach `podman machine init` und `podman machine start` (WSL 2) |
+| Linux | Paket `podman` der Distribution, z. B. `sudo apt install podman` oder `sudo dnf install podman`. Es ist keine Machine nötig. |
+
+**Docker statt Podman:** `"texpod.containerEngine": "docker"` setzen. Unter Linux muss der Benutzer in der Gruppe `docker` sein.
+
+Die CLI wird im `PATH` und an den üblichen Installationsorten gesucht. Wird sie nicht gefunden, den vollen Pfad in `texpod.containerEngine` eintragen. Hinweis zu Linux: VS Code als **Flatpak** kann keine Programme des Host-Systems starten. Dafür die `.deb`/`.rpm`-Version oder Snap verwenden.
+
+Das TeX-Live-Image wird beim ersten Build automatisch geladen, falls es fehlt (mehrere GB).
 
 ## Images: arm64 oder amd64
 
@@ -38,13 +51,13 @@ Einstellung `texpod.imageProfile`, Befehl **TeX Pod: Image wählen** oder Klick 
 | Profil | Image (Standard) | Plattform |
 |---|---|---|
 | `auto` (Standard) | je nach Rechner eines der beiden unten | native Architektur |
-| `arm64` | `docker.io/texlive/texlive:latest` (offizielles TeX Live, Debian) | `linux/arm64`, nativ auf Apple Silicon |
-| `amd64` | `ghcr.io/xu-cheng/texlive-alpine:20261001` (wie `build-fast.sh`) | `linux/amd64`, nativ auf Intel/AMD, auf Apple Silicon emuliert |
+| `arm64` | `docker.io/texlive/texlive:latest` (offizielles TeX Live, Debian) | `linux/arm64`, nativ auf Apple Silicon und ARM-Linux/-Windows |
+| `amd64` | `ghcr.io/xu-cheng/texlive-alpine:20261001` | `linux/amd64`, nativ auf Intel/AMD, auf Apple Silicon emuliert |
 | `custom` | `texpod.image` | `texpod.platform` |
 
 Die Images pro Profil lassen sich mit `texpod.images.arm64` und `texpod.images.amd64` ändern. Bei einem Wechsel wird der Container neu erstellt und die alten Hilfsdateien werden verworfen.
 
-## Empfohlene Workspace-Einstellungen (Beispiel Spickzettel)
+## Beispiel: Workspace-Einstellungen
 
 ```jsonc
 // .vscode/settings.json
@@ -65,7 +78,8 @@ und in `main.tex`:
 npm install
 npm run build      # bündelt nach dist/
 npm run package    # erzeugt texpod-<version>.vsix
-code --install-extension texpod-0.1.0.vsix
+code --install-extension texpod-<version>.vsix
+npx vsce publish   # Veröffentlichung im Marketplace (Publisher "Joinside")
 ```
 
 F5 startet einen Extension Development Host.
@@ -74,7 +88,7 @@ F5 startet einen Extension Development Host.
 
 ```
 src/extension.ts     Aktivierung, Befehle, Statusleiste, Auto-Build
-src/container.ts     Podman-Container pro Projekt (run -d / exec)
+src/container.ts     Container pro Projekt, Podman oder Docker (run -d / exec)
 src/sync.ts, tar.ts  Inkrementelle Übertragung ins Volume (eigener tar-Writer, per stdin)
 src/builder.ts       Build-Queue, latexmk, PDF/Log holen, Diagnostics, texcount
 src/logParser.ts     TeX-Log → Fehler/Warnungen/Seitenzahl

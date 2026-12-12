@@ -1,0 +1,47 @@
+# Publishes to the VS Code Marketplace via Trusted Publishing (OIDC), no PAT needed.
+# Trigger: push a tag that matches the version in package.json, e.g.
+#   npm version patch && git push --follow-tags
+# The trusted publishing policy for the publisher "Joinside" must name this file (publish.yml)
+# and the environment "marketplace".
+name: Publish
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: marketplace
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Check tag matches package.json version
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${version}"
+            exit 1
+          fi
+
+      - run: npm run typecheck
+      - run: npx vsce package --no-dependencies --out texpod.vsix
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: texpod-${{ github.ref_name }}
+          path: texpod.vsix
+
+      - name: Publish to Marketplace
+        run: npx vsce publish --oidc --packagePath texpod.vsix

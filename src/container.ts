@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { engineFlavor } from './config';
 
 export const SRC = '/data/src';
 export const OUT = '/data/out';
@@ -18,7 +19,29 @@ export interface ExecOptions {
   env?: Record<string, string>;
 }
 
-export class EngineError extends Error {}
+export type EngineErrorKind = 'notFound' | 'unreachable' | 'other';
+
+function unreachableMessage(engine: string): string {
+  const flavor = engineFlavor(engine);
+  if (flavor === 'docker') {
+    return process.platform === 'linux'
+      ? 'Docker ist nicht erreichbar. Läuft der Docker-Dienst (sudo systemctl start docker) und ist der Benutzer in der Gruppe docker?'
+      : 'Docker ist nicht erreichbar. Läuft Docker Desktop?';
+  }
+  if (flavor === 'podman' && process.platform !== 'linux') {
+    return 'Podman ist nicht erreichbar. Läuft die Podman-Machine? (podman machine start)';
+  }
+  return `Container-Engine "${engine}" ist nicht erreichbar.`;
+}
+
+export class EngineError extends Error {
+  constructor(
+    message: string,
+    readonly kind: EngineErrorKind = 'other',
+  ) {
+    super(message);
+  }
+}
 
 /**
  * One long-running container per project. The project is copied into a named
@@ -36,14 +59,16 @@ export class ProjectContainer {
   imageChanged = false;
 
   constructor(
-    private readonly engine: string,
+    readonly engine: string,
     readonly image: string,
     private readonly platform: string,
     readonly projectDir: string,
     private readonly log: vscode.OutputChannel,
   ) {
     this.imageKey = platform ? `${image}@${platform}` : image;
-    const hash = createHash('sha256').update(projectDir).digest('hex').slice(0, 12);
+    // Windows paths are case-insensitive and the drive letter's case varies between APIs.
+    const key = process.platform === 'win32' ? projectDir.toLowerCase() : projectDir;
+    const hash = createHash('sha256').update(key).digest('hex').slice(0, 12);
     this.name = `texpod-${hash}`;
     this.volume = `texpod-${hash}`;
   }
@@ -63,7 +88,7 @@ export class ProjectContainer {
       });
       child.on('error', (e: NodeJS.ErrnoException) => {
         if (e.code === 'ENOENT') {
-          reject(new EngineError(`Container-CLI "${this.engine}" nicht gefunden. Bitte texpod.containerEngine setzen.`));
+          reject(new EngineError(`Container-CLI "${this.engine}" nicht gefunden. Bitte Podman oder Docker installieren oder texpod.containerEngine setzen.`, 'notFound'));
         } else {
           reject(e);
         }
@@ -98,10 +123,13 @@ export class ProjectContainer {
     const inspect = await this.run([
       'container', 'inspect', '--format', '{{.State.Running}}|{{index .Config.Labels "texpod.image"}}', this.name,
     ]);
-    if (inspect.code !== 0 && /cannot connect|connection refused|podman machine/i.test(inspect.stderr)) {
-      throw new EngineError(
-        'Podman ist nicht erreichbar. Läuft die Podman-Machine? (podman machine start)\n' + inspect.stderr.trim(),
-      );
+    if (
+      inspect.code !== 0 &&
+      /cannot connect|connection refused|error during connect|podman machine|docker daemon|docker_engine|no such file or directory.*sock/i.test(
+        inspect.stderr,
+      )
+    ) {
+      throw new EngineError(unreachableMessage(this.engine) + '\n' + inspect.stderr.trim(), 'unreachable');
     }
     if (inspect.code === 0) {
       const [running, image] = inspect.stdout.toString().trim().split('|');

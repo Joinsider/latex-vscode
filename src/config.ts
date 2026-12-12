@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 
 export type ImageProfile = 'auto' | 'arm64' | 'amd64' | 'custom';
 
@@ -81,21 +82,47 @@ export function resolveImage(scope?: vscode.Uri): ResolvedImage {
   };
 }
 
-/** GUI-launched VS Code on macOS often lacks Homebrew in PATH. */
-function resolveEngine(engine: string): string {
-  if (engine.includes('/')) {
+/** Well-known install locations that are often missing from PATH (e.g. GUI-launched VS Code on macOS). */
+function extraEngineDirs(): string[] {
+  if (process.platform === 'win32') {
+    const pf = process.env.ProgramFiles ?? 'C:\\Program Files';
+    const local = process.env.LOCALAPPDATA;
+    return [
+      path.join(pf, 'RedHat', 'Podman'),
+      path.join(pf, 'Docker', 'Docker', 'resources', 'bin'),
+      ...(local ? [path.join(local, 'Programs', 'Podman')] : []),
+    ];
+  }
+  return ['/opt/homebrew/bin', '/usr/local/bin', '/opt/podman/bin', '/usr/bin', '/snap/bin'];
+}
+
+export function resolveEngine(engine: string): string {
+  if (engine.includes('/') || engine.includes('\\')) {
     return engine;
   }
-  const pathDirs = (process.env.PATH ?? '').split(':');
-  const candidates = [...pathDirs, '/opt/homebrew/bin', '/usr/local/bin', '/opt/podman/bin', '/usr/bin'];
-  for (const dir of candidates) {
-    const p = `${dir}/${engine}`;
-    try {
-      fs.accessSync(p, fs.constants.X_OK);
-      return p;
-    } catch {
-      // try next
+  const isWin = process.platform === 'win32';
+  const exts = isWin
+    ? ['', ...(process.env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';').filter(Boolean).map((e) => e.toLowerCase())]
+    : [''];
+  const pathDirs = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
+  for (const dir of [...pathDirs, ...extraEngineDirs()]) {
+    for (const ext of exts) {
+      const p = path.join(dir, engine + ext);
+      try {
+        fs.accessSync(p, isWin ? fs.constants.F_OK : fs.constants.X_OK);
+        if (fs.statSync(p).isFile()) {
+          return p;
+        }
+      } catch {
+        // try next
+      }
     }
   }
   return engine;
+}
+
+/** "podman" or "docker", derived from the configured CLI path. */
+export function engineFlavor(engine: string): 'podman' | 'docker' | 'other' {
+  const base = path.basename(engine).toLowerCase().replace(/\.(exe|cmd|bat)$/, '');
+  return base.includes('podman') ? 'podman' : base.includes('docker') ? 'docker' : 'other';
 }

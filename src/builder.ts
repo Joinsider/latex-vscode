@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { EngineError, OUT, ProjectContainer, SRC } from './container';
-import { getConfig, resolveImage } from './config';
+import { engineFlavor, getConfig, resolveImage } from './config';
 import { LogMessage, parseLog } from './logParser';
 import { readMagicMaxPages } from './root';
 import { Overlay, ProjectSync, shellQuote } from './sync';
@@ -128,11 +128,21 @@ export class BuildManager implements vscode.Disposable {
       const msg = e instanceof Error ? e.message : String(e);
       this.log.appendLine(`[texpod] ${msg}`);
       if (e instanceof EngineError) {
-        const action = await vscode.window.showErrorMessage(`TeX Pod: ${msg.split('\n')[0]}`, 'Podman Machine starten', 'Ausgabe');
+        const engine = project.container.engine;
+        const canStartMachine =
+          e.kind === 'unreachable' && engineFlavor(engine) === 'podman' && process.platform !== 'linux';
+        const actions = [
+          ...(canStartMachine ? ['Podman Machine starten'] : []),
+          ...(e.kind === 'notFound' ? ['Einstellung öffnen'] : []),
+          'Ausgabe',
+        ];
+        const action = await vscode.window.showErrorMessage(`TeX Pod: ${msg.split('\n')[0]}`, ...actions);
         if (action === 'Podman Machine starten') {
-          const term = vscode.window.createTerminal('Podman');
+          // Run the CLI directly (no shell): works the same in zsh, bash, PowerShell and cmd.
+          const term = vscode.window.createTerminal({ name: 'Podman', shellPath: engine, shellArgs: ['machine', 'start'] });
           term.show();
-          term.sendText('podman machine start');
+        } else if (action === 'Einstellung öffnen') {
+          void vscode.commands.executeCommand('workbench.action.openSettings', 'texpod.containerEngine');
         } else if (action === 'Ausgabe') {
           this.log.show();
         }

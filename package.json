@@ -1,10 +1,18 @@
 {
   "name": "texpod",
   "displayName": "TeX Pod – LaTeX mit Podman",
-  "description": "Baut LaTeX-Projekte in einem Podman-Container (TeX Live), zeigt das PDF live neben dem Editor, mit SyncTeX, Fehlern im Problems-Panel, Gliederung, Wortzahl und Symbol-Suche.",
+  "description": "Baut LaTeX-Projekte in einem Podman- oder Docker-Container (TeX Live), ohne lokale TeX-Installation, und zeigt das PDF live neben dem Editor, mit SyncTeX, Fehlern im Problems-Panel, Gliederung, Wortzahl und Symbol-Suche.",
   "version": "0.1.0",
-  "publisher": "local",
+  "publisher": "Joinside",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Joinsider/latex-vscode.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Joinsider/latex-vscode/issues"
+  },
+  "homepage": "https://github.com/Joinsider/latex-vscode#readme",
   "engines": {
     "vscode": "^1.90.0"
   },
@@ -15,6 +23,9 @@
   ],
   "keywords": [
     "latex",
+    "latexmk",
+    "synctex",
+    "texlive",
     "tex",
     "podman",
     "docker",
@@ -191,7 +202,7 @@
         "texpod.containerEngine": {
           "type": "string",
           "default": "podman",
-          "markdownDescription": "Pfad bzw. Name der Container-CLI (`podman` oder `docker`). Wird `podman` nicht im PATH gefunden, werden `/opt/homebrew/bin/podman` und `/usr/local/bin/podman` probiert."
+          "markdownDescription": "Pfad bzw. Name der Container-CLI (`podman` oder `docker`). Wird sie nicht im PATH gefunden, werden die üblichen Installationsorte probiert (macOS: `/opt/homebrew/bin`, `/usr/local/bin`, `/opt/podman/bin`; Linux: `/usr/bin`, `/usr/local/bin`; Windows: `C:\\Program Files\\RedHat\\Podman`, Docker Desktop)."
         },
         "texpod.imageProfile": {
           "type": "string",
@@ -275,7 +286,7 @@
         "texpod.copyPdfToWorkspace": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Das fertige PDF neben die Haupt-Datei kopieren (wie `build-fast.sh`). Sonst liegt es nur im Extension-Speicher."
+          "markdownDescription": "Das fertige PDF neben die Haupt-Datei kopieren. Sonst liegt es nur im Extension-Speicher."
         },
         "texpod.syncExclude": {
           "type": "array",
@@ -358,10 +369,13 @@
   "devDependencies": {
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.90.0",
-    "@vscode/vsce": "^3.0.0",
+    "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.24.0",
     "katex": "^0.16.11",
     "pdfjs-dist": "^4.10.38",
     "typescript": "^5.6.0"
+  },
+  "allowScripts": {
+    "keytar@7.9.0": true
   }
 }
