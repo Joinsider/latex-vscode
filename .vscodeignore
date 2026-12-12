@@ -1,0 +1,11 @@
+src/**
+node_modules/**
+out/**
+out-test/**
+test/**
+**/*.map
+esbuild.mjs
+tsconfig.json
+.gitignore
+*.vsix
+media/icon.svg

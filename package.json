@@ -1,0 +1,367 @@
+{
+  "name": "texpod",
+  "displayName": "TeX Pod – LaTeX mit Podman",
+  "description": "Baut LaTeX-Projekte in einem Podman-Container (TeX Live), zeigt das PDF live neben dem Editor, mit SyncTeX, Fehlern im Problems-Panel, Gliederung, Wortzahl und Symbol-Suche.",
+  "version": "0.1.0",
+  "publisher": "local",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Visualization",
+    "Other"
+  ],
+  "keywords": [
+    "latex",
+    "tex",
+    "podman",
+    "docker",
+    "pdf"
+  ],
+  "icon": "media/icon.png",
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onLanguage:latex",
+    "workspaceContains:**/*.tex"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "texpod.build",
+        "title": "Dokument bauen",
+        "category": "TeX Pod",
+        "icon": "$(play)"
+      },
+      {
+        "command": "texpod.cleanBuild",
+        "title": "Sauber neu bauen (Workspace im Container leeren)",
+        "category": "TeX Pod"
+      },
+      {
+        "command": "texpod.cancelBuild",
+        "title": "Build abbrechen",
+        "category": "TeX Pod",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "texpod.openPreview",
+        "title": "PDF-Vorschau rechts öffnen",
+        "category": "TeX Pod",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "texpod.togglePreviewFullscreen",
+        "title": "PDF-Vorschau als Vollbild umschalten",
+        "category": "TeX Pod",
+        "icon": "$(screen-full)"
+      },
+      {
+        "command": "texpod.syncToPdf",
+        "title": "Aktuelle Zeile im PDF zeigen (SyncTeX)",
+        "category": "TeX Pod",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "texpod.selectRoot",
+        "title": "Haupt-Datei wählen",
+        "category": "TeX Pod"
+      },
+      {
+        "command": "texpod.selectImage",
+        "title": "Image wählen (arm64 / amd64)",
+        "category": "TeX Pod"
+      },
+      {
+        "command": "texpod.stopContainer",
+        "title": "Container stoppen",
+        "category": "TeX Pod"
+      },
+      {
+        "command": "texpod.removeContainer",
+        "title": "Container und Volume entfernen",
+        "category": "TeX Pod"
+      },
+      {
+        "command": "texpod.showLog",
+        "title": "Build-Ausgabe anzeigen",
+        "category": "TeX Pod"
+      },
+      {
+        "command": "texpod.outline.refresh",
+        "title": "Gliederung aktualisieren",
+        "category": "TeX Pod",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "texpod.symbols.focus",
+        "title": "Symbol suchen",
+        "category": "TeX Pod"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "texpod.build",
+        "key": "ctrl+alt+enter",
+        "mac": "cmd+alt+enter",
+        "when": "editorLangId == latex"
+      },
+      {
+        "command": "texpod.syncToPdf",
+        "key": "ctrl+alt+.",
+        "mac": "cmd+alt+.",
+        "when": "editorLangId == latex"
+      },
+      {
+        "command": "texpod.togglePreviewFullscreen",
+        "key": "ctrl+alt+f",
+        "mac": "cmd+alt+f",
+        "when": "editorLangId == latex || activeWebviewPanelId == texpod.preview"
+      },
+      {
+        "command": "texpod.symbols.focus",
+        "key": "ctrl+alt+m",
+        "mac": "cmd+alt+m",
+        "when": "editorLangId == latex"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "texpod.build",
+          "when": "resourceLangId == latex && !texpod.building",
+          "group": "navigation@1"
+        },
+        {
+          "command": "texpod.cancelBuild",
+          "when": "resourceLangId == latex && texpod.building",
+          "group": "navigation@1"
+        },
+        {
+          "command": "texpod.openPreview",
+          "when": "resourceLangId == latex",
+          "group": "navigation@2"
+        },
+        {
+          "command": "texpod.togglePreviewFullscreen",
+          "when": "activeWebviewPanelId == texpod.preview",
+          "group": "navigation@1"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "texpod.outline.refresh",
+          "when": "view == texpod.outline",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "texpod.outline.refresh",
+          "when": "false"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "texpod",
+          "title": "TeX Pod",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "texpod": [
+        {
+          "type": "webview",
+          "id": "texpod.symbols",
+          "name": "Symbole & Formeln"
+        },
+        {
+          "id": "texpod.outline",
+          "name": "Gliederung"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "TeX Pod",
+      "properties": {
+        "texpod.containerEngine": {
+          "type": "string",
+          "default": "podman",
+          "markdownDescription": "Pfad bzw. Name der Container-CLI (`podman` oder `docker`). Wird `podman` nicht im PATH gefunden, werden `/opt/homebrew/bin/podman` und `/usr/local/bin/podman` probiert."
+        },
+        "texpod.imageProfile": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "arm64",
+            "amd64",
+            "custom"
+          ],
+          "default": "auto",
+          "enumDescriptions": [
+            "Native Architektur dieses Rechners (Apple Silicon → arm64, Intel/AMD → amd64).",
+            "Nativ arm64: offizielles TeX-Live-Image (texpod.images.arm64), läuft auf Apple Silicon ohne Emulation.",
+            "Nativ amd64: texlive-alpine (texpod.images.amd64). Auf Apple Silicon emuliert und deutlich langsamer.",
+            "Eigenes Image aus texpod.image und texpod.platform."
+          ],
+          "markdownDescription": "Welches TeX-Live-Image genutzt wird. Umschalten auch per Befehl **TeX Pod: Image wählen** oder Klick auf die Statusleiste."
+        },
+        "texpod.images.arm64": {
+          "type": "string",
+          "default": "docker.io/texlive/texlive:latest",
+          "markdownDescription": "Image für das Profil `arm64` (muss linux/arm64 anbieten)."
+        },
+        "texpod.images.amd64": {
+          "type": "string",
+          "default": "ghcr.io/xu-cheng/texlive-alpine:20261001",
+          "markdownDescription": "Image für das Profil `amd64`."
+        },
+        "texpod.image": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Eigenes Image, nur für `texpod.imageProfile = custom`."
+        },
+        "texpod.platform": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Plattform (`--platform`) für `texpod.imageProfile = custom`, z. B. `linux/arm64`. Leer = Standard der Engine."
+        },
+        "texpod.rootFile": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Haupt-Datei relativ zum Workspace (z. B. `main.tex`). Leer = automatisch erkennen (`% !TEX root`, `\\documentclass`, `main.tex`)."
+        },
+        "texpod.latexmkArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "-pdf",
+            "-interaction=nonstopmode",
+            "-file-line-error"
+          ],
+          "markdownDescription": "Argumente für `latexmk`. `-synctex=1` und `-outdir` werden automatisch ergänzt. Für LuaLaTeX z. B. `-lualatex` statt `-pdf`."
+        },
+        "texpod.autoBuild": {
+          "type": "string",
+          "enum": [
+            "onSave",
+            "onChange",
+            "never"
+          ],
+          "enumDescriptions": [
+            "Bauen, wenn eine .tex/.bib/.sty/.cls-Datei oder ein Bild gespeichert wird.",
+            "Bauen, kurz nachdem getippt wurde (auch ungespeichert, Inhalte aus dem Editor werden übertragen).",
+            "Nur manuell bauen."
+          ],
+          "default": "onSave",
+          "description": "Wann automatisch gebaut wird."
+        },
+        "texpod.autoBuildDelay": {
+          "type": "number",
+          "default": 300,
+          "description": "Verzögerung in ms vor dem automatischen Build (bei onChange eher 1000)."
+        },
+        "texpod.openPreviewOnBuild": {
+          "type": "boolean",
+          "default": true,
+          "description": "Vorschau beim ersten erfolgreichen Build automatisch rechts öffnen."
+        },
+        "texpod.copyPdfToWorkspace": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Das fertige PDF neben die Haupt-Datei kopieren (wie `build-fast.sh`). Sonst liegt es nur im Extension-Speicher."
+        },
+        "texpod.syncExclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            ".git",
+            "node_modules",
+            ".vscode",
+            ".latex-build",
+            ".texpod",
+            ".DS_Store",
+            "*.aux",
+            "*.log",
+            "*.fls",
+            "*.fdb_latexmk",
+            "*.synctex.gz",
+            "*.out",
+            "*.toc"
+          ],
+          "description": "Datei- oder Ordnernamen (einfache *-Muster), die nicht in den Container kopiert werden."
+        },
+        "texpod.preview.darkMode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "default": "off",
+          "description": "PDF in der Vorschau invertiert darstellen (auto = wie das VS-Code-Theme)."
+        },
+        "texpod.problems.showBoxWarnings": {
+          "type": "boolean",
+          "default": false,
+          "description": "Overfull/Underfull-\\hbox-Warnungen im Problems-Panel anzeigen."
+        },
+        "texpod.maxPages": {
+          "type": "number",
+          "default": 0,
+          "markdownDescription": "Warnen, wenn das PDF mehr Seiten hat (0 = aus). Kann pro Dokument mit `% !TeX maxpages = 4` in der Haupt-Datei gesetzt werden."
+        },
+        "texpod.wordCount.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Nach jedem Build die Wortzahl mit `texcount` im Container bestimmen und in der Statusleiste zeigen."
+        },
+        "texpod.outline.commands": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          },
+          "default": {
+            "part": 0,
+            "chapter": 1,
+            "section": 2,
+            "subsection": 3,
+            "subsubsection": 4,
+            "paragraph": 5
+          },
+          "markdownDescription": "Befehle für die Gliederung mit ihrer Ebene (kleiner = höher). Eigene Makros ergänzen, z. B. `\"Sec\": 2, \"U\": 3`. Das erste `{…}`-Argument (nach optionalen `[…]`) ist der Titel."
+        },
+        "texpod.latexWorkshop.disableAutoBuild": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Wenn LaTeX Workshop installiert ist, dessen eigenen Auto-Build in diesem Workspace abschalten (`latex-workshop.latex.autoBuild.run = never`), damit nicht doppelt gebaut wird."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run build",
+    "build": "node esbuild.mjs --production",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test out-test/",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^3.0.0",
+    "esbuild": "^0.24.0",
+    "katex": "^0.16.11",
+    "pdfjs-dist": "^4.10.38",
+    "typescript": "^5.6.0"
+  }
+}
