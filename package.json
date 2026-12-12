@@ -2,7 +2,7 @@
   "name": "texpod",
   "displayName": "TeX Pod – LaTeX mit Podman",
   "description": "Baut LaTeX-Projekte in einem Podman- oder Docker-Container (TeX Live), ohne lokale TeX-Installation, und zeigt das PDF live neben dem Editor, mit SyncTeX, Fehlern im Problems-Panel, Gliederung, Wortzahl und Symbol-Suche.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "Joinside",
   "license": "MIT",
   "repository": {
