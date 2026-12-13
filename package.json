@@ -2,7 +2,7 @@
   "name": "texpod",
   "displayName": "TeX Pod – LaTeX mit Podman",
   "description": "Baut LaTeX-Projekte in einem Podman- oder Docker-Container (TeX Live), ohne lokale TeX-Installation, und zeigt das PDF live neben dem Editor, mit SyncTeX, Fehlern im Problems-Panel, Gliederung, Wortzahl und Symbol-Suche.",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "publisher": "Joinside",
   "license": "MIT",
   "repository": {
@@ -33,6 +33,13 @@
   ],
   "icon": "media/icon.png",
   "main": "./dist/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "TeX Pod startet eine Container-CLI und baut die Dateien des Workspaces. In nicht vertrauenswürdigen Workspaces bleibt die Extension deshalb aus."
+    },
+    "virtualWorkspaces": false
+  },
   "activationEvents": [
     "onLanguage:latex",
     "workspaceContains:**/*.tex"
@@ -91,7 +98,12 @@
       },
       {
         "command": "texpod.removeContainer",
-        "title": "Container und Volume entfernen",
+        "title": "Container und Build-Zustand entfernen",
+        "category": "TeX Pod"
+      },
+      {
+        "command": "texpod.cleanupContainers",
+        "title": "Alle Container aufräumen (alle Projekte)",
         "category": "TeX Pod"
       },
       {
@@ -202,7 +214,8 @@
         "texpod.containerEngine": {
           "type": "string",
           "default": "podman",
-          "markdownDescription": "Pfad bzw. Name der Container-CLI (`podman` oder `docker`). Wird sie nicht im PATH gefunden, werden die üblichen Installationsorte probiert (macOS: `/opt/homebrew/bin`, `/usr/local/bin`, `/opt/podman/bin`; Linux: `/usr/bin`, `/usr/local/bin`; Windows: `C:\\Program Files\\RedHat\\Podman`, Docker Desktop)."
+          "scope": "machine",
+          "markdownDescription": "Pfad bzw. Name der Container-CLI (`podman` oder `docker`). Nur in den Benutzereinstellungen setzbar, damit ein Repository über `.vscode/settings.json` kein beliebiges Programm starten lassen kann. Wird sie nicht im PATH gefunden, werden die üblichen Installationsorte probiert (macOS: `/opt/homebrew/bin`, `/usr/local/bin`, `/opt/podman/bin`; Linux: `/usr/bin`, `/usr/local/bin`; Windows: `C:\\Program Files\\RedHat\\Podman`, Docker Desktop)."
         },
         "texpod.imageProfile": {
           "type": "string",
@@ -307,6 +320,23 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Nummern aus dem PDF als Inlay Hints hinter `\\label{…}` und Verweisen: `\\ref`, `\\autoref`, `\\cref` → `3.2`, `\\eqref` → `(3.1)`, `\\pageref` → `S. 17`, `\\nameref` → Titel. Unbekannte Labels zeigen wie im PDF `??`. Stand des letzten Builds."
+        },
+        "texpod.container.idleMinutes": {
+          "type": "number",
+          "default": 30,
+          "minimum": 0,
+          "markdownDescription": "Nach so vielen Minuten ohne Build stoppt sich der Container eines Projekts selbst und wird entfernt (0 = nie). Das Volume des Containers wird mit entfernt. Der nächste Build startet einen neuen Container, kopiert das Projekt und spielt den gespeicherten Build-Zustand (`.aux`, `.bbl`, `.fdb_latexmk` …) des letzten erfolgreichen Builds ein, meist genügt dann ein LaTeX-Lauf."
+        },
+        "texpod.container.allowNetwork": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "markdownDescription": "Dem Container Netzwerkzugriff erlauben (nur in den Benutzereinstellungen setzbar, nicht pro Workspace). Standardmäßig läuft er mit `--network none`: TeX braucht kein Netz, und ein Dokument, das eine Lücke in TeX ausnutzt, kann so nichts nach außen senden. Nur einschalten, wenn im Container z. B. per `tlmgr` Pakete nachinstalliert werden sollen. Eine Änderung erstellt den Container beim nächsten Build neu."
+        },
+        "texpod.container.stopOnExit": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Beim Schließen des VS-Code-Fensters die Container dieses Fensters samt Volume stoppen und entfernen. Container und Volumes älterer TeX-Pod-Versionen werden beim ersten Build automatisch entfernt; die Container aller Projekte auf einmal entfernt **TeX Pod: Alle Container aufräumen**."
         },
         "texpod.syncExclude": {
           "type": "array",

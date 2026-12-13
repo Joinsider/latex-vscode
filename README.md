@@ -6,7 +6,7 @@ Baut LaTeX-Projekte in einem **Podman- oder Docker-Container** (TeX Live) und ze
 
 | | |
 |---|---|
-| **Build im Container** | Ein dauerhaft laufender Container pro Projekt, das Projekt liegt in einem Volume der Engine (schnelles Dateisystem in der VM, keine langsamen Bind-Mounts). Pro Build werden nur geänderte Dateien übertragen, `latexmk` arbeitet inkrementell. |
+| **Build im Container** | Ein Container pro Projekt, der zwischen den Builds weiterläuft und sich nach 30 Minuten ohne Build (`texpod.container.idleMinutes`) bzw. beim Schließen des Fensters selbst entfernt; mit ihm verschwindet auch sein Volume. Das Projekt liegt in diesem Volume der Engine (schnelles Dateisystem in der VM, keine langsamen Bind-Mounts). Den Build-Zustand (`.aux`, `.bbl`, `.fdb_latexmk` …) des letzten erfolgreichen Builds speichert die Extension in ihrem eigenen Speicher und spielt ihn in neue Container ein, so genügt danach meist ein LaTeX-Lauf. Pro Build werden nur geänderte Dateien übertragen, `latexmk` arbeitet inkrementell. |
 | **Auto-Build** | Beim Speichern (Standard) oder schon beim Tippen (`texpod.autoBuild = onChange`). Speichert man `kapitel/x.tex`, wird automatisch `main.tex` gebaut. |
 | **PDF-Vorschau** | pdf.js-Ansicht rechts daneben oder als Vollbild (`⌘⌥F`). Behält beim Neuladen die Position, Zoom per ⌘+Mausrad, Dunkelmodus. |
 | **SyncTeX** | `⌘`+Klick oder Doppelklick im PDF springt zur Quellzeile. `⌘⌥.` im Editor zeigt die aktuelle Zeile im PDF. |
@@ -92,6 +92,7 @@ F5 startet einen Extension Development Host.
 src/extension.ts     Aktivierung, Befehle, Statusleiste, Auto-Build
 src/container.ts     Container pro Projekt, Podman oder Docker (run -d / exec)
 src/sync.ts, tar.ts  Inkrementelle Übertragung ins Volume (eigener tar-Writer, per stdin)
+src/stateCache.ts    Build-Zustand von latexmk für neue Container sichern und einspielen
 src/builder.ts       Build-Queue, latexmk, PDF/Log holen, Diagnostics, texcount
 src/logParser.ts     TeX-Log → Fehler/Warnungen/Seitenzahl
 src/synctex.ts       synctex view/edit im Container

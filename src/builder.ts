@@ -1,12 +1,13 @@
 import * as vscode from 'vscode';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { EngineError, OUT, ProjectContainer, SRC } from './container';
+import { EngineError, OUT, ProjectContainer, removeLegacy, SRC } from './container';
 import { engineFlavor, getConfig, resolveImage } from './config';
 import { LogMessage, parseLog } from './logParser';
 import { readMagicMaxPages } from './root';
 import { LabelInfo, readEntries, readLabels, TocEntry } from './sectionNumbers';
 import { Overlay, ProjectSync, shellQuote } from './sync';
+import { isSafeRelPath, STATE_FIND, StateCache } from './stateCache';
 import { readTar } from './tar';
 
 export const TEX_ENV = { max_print_line: '100000', error_line: '254', half_error_line: '238' };
@@ -27,6 +28,8 @@ export class Project {
   tocEntries?: TocEntry[];
   /** \label → number/page from the last build that produced an .aux. */
   labels?: Map<string, LabelInfo>;
+  /** Build again (e.g. after the container was removed for idleness). Set by BuildManager. */
+  rebuild?: () => Promise<void>;
 
   constructor(readonly root: string, log: vscode.OutputChannel) {
     const cfg = getConfig(vscode.Uri.file(root));
@@ -34,7 +37,7 @@ export class Project {
     this.rel = path.basename(root);
     this.jobname = this.rel.replace(/\.[^.]+$/, '');
     const img = resolveImage(vscode.Uri.file(root));
-    this.container = new ProjectContainer(cfg.engine, img.image, img.platform, this.dir, log);
+    this.container = new ProjectContainer(cfg.engine, img.image, img.platform, this.dir, log, Math.round(cfg.idleMinutes * 60), cfg.allowNetwork);
     this.sync = new ProjectSync(this.dir, cfg.syncExclude, new Set([`${this.jobname}.pdf`, `${this.jobname}.synctex.gz`]));
   }
 
@@ -93,16 +96,32 @@ export class BuildManager implements vscode.Disposable {
   readonly onDidBuild = this.doneEmitter.event;
   readonly onDidCountWords = this.wordsEmitter.event;
   private cancelled = new Set<Project>();
+  /** Every container used in this session, also of projects dropped by reset(): stopped on exit. */
+  private readonly used = new Map<string, ProjectContainer>();
+  private legacyChecked = false;
 
-  constructor(private readonly log: vscode.OutputChannel) {}
+  constructor(
+    private readonly log: vscode.OutputChannel,
+    readonly state: StateCache,
+  ) {}
 
   project(root: string): Project {
     let p = this.projects.get(root);
     if (!p) {
       p = new Project(root, this.log);
+      p.rebuild = () => this.build(root);
       this.projects.set(root, p);
     }
     return p;
+  }
+
+  get containers(): ProjectContainer[] {
+    return [...this.used.values()];
+  }
+
+  /** Stop all containers of this session (they remove themselves, the volumes stay). */
+  async stopAll(): Promise<void> {
+    await Promise.allSettled(this.containers.map((c) => c.stop()));
   }
 
   /** An existing project for this root, without creating one. */
@@ -133,7 +152,22 @@ export class BuildManager implements vscode.Disposable {
     this.startEmitter.fire(project);
     let result: BuildResult;
     try {
-      result = await this.run(project, opts);
+      let first: BuildResult | undefined;
+      try {
+        first = await this.run(project, opts);
+      } catch (e) {
+        if (!project.container.lost) {
+          throw e;
+        }
+      }
+      if (first && (first.cancelled || !project.container.lost)) {
+        result = first;
+      } else {
+        // Container vanished mid-build (idle exit, removed by hand): once more with a new one.
+        this.log.appendLine('[texpod] Neuer Versuch mit neuem Container');
+        project.sync.reset();
+        result = await this.run(project, opts);
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       this.log.appendLine(`[texpod] ${msg}`);
@@ -190,16 +224,36 @@ export class BuildManager implements vscode.Disposable {
     this.cancelled.delete(project);
     this.log.appendLine(`\n[texpod] ── Build ${project.rel} (${new Date().toLocaleTimeString()}) ──`);
 
-    if (await project.container.ensure()) {
+    const container = project.container;
+    if (await container.ensure()) {
       project.sync.reset();
     }
-    if (project.container.imageChanged) {
+    const created = container.takeCreated();
+    this.used.set(container.name, container);
+    if (!this.legacyChecked) {
+      // The engine is reachable now: clear out what older versions left behind, once per session.
+      this.legacyChecked = true;
+      void removeLegacy(container.engine, this.log).catch(() => undefined);
+    }
+    if (container.imageChanged) {
       // aux files of another TeX Live version would confuse latexmk
-      project.container.imageChanged = false;
+      container.imageChanged = false;
       opts = { ...opts, clean: true };
     }
     if (opts.clean) {
       project.sync.reset();
+      await this.state.delete(container.name).catch(() => undefined);
+    } else if (created) {
+      // New container, empty volume: give latexmk back its state from the last successful build.
+      const saved = await this.state.load(container.name, container.imageKey).catch(() => undefined);
+      if (saved) {
+        const r = await container.sh(`mkdir -p ${OUT} && tar -xf - -C ${OUT}`, { stdin: saved.tar, cwd: '/' });
+        this.log.appendLine(
+          r.code === 0
+            ? `[texpod] ${t()}s Build-Zustand wiederhergestellt (${saved.count} Datei(en))`
+            : `[texpod] Build-Zustand konnte nicht wiederhergestellt werden: ${r.stderr.trim()}`,
+        );
+      }
     }
 
     // 1. Sync changed files into the container volume.
@@ -246,16 +300,20 @@ export class BuildManager implements vscode.Disposable {
 
     // 3. Fetch PDF and log (plus .toc/.aux for other tools) in a single round trip.
     const job = shellQuote(project.jobname);
-    const withAux = cfg.exportAuxFiles || cfg.sectionNumbersEditor || cfg.sectionNumbersOutline || cfg.referenceHints;
+    // Always with latexmk's state files (aux, bbl, fdb_latexmk …), saved for the next container.
     const fetch = await project.container.sh(
-      withAux
-        ? `cd ${OUT} && find . -type f \\( -path ./${job}.pdf -o -path ./${job}.log -o -path ./${job}.toc -o -name '*.aux' \\) ` +
-            `-exec tar -cf - {} + 2>/dev/null; true`
-        : `cd ${OUT} && tar -cf - ${job}.pdf ${job}.log 2>/dev/null; true`,
+      `cd ${OUT} && find . -type f \\( -path ./${job}.pdf -o -path ./${job}.log -o ${STATE_FIND} \\) ` +
+        `-exec tar -cf - {} + 2>/dev/null; true`,
     );
-    const files = readTar(fetch.stdout);
+    const files = new Map([...readTar(fetch.stdout)].filter(([name]) => isSafeRelPath(name)));
     if (cfg.exportAuxFiles) {
       await this.exportAux(project, files);
+    }
+    if (build.code === 0) {
+      // Only after successful builds: a broken .aux would otherwise break the next session too.
+      await this.state.save(project.container.name, project.container.imageKey, files).catch((e) => {
+        this.log.appendLine(`[texpod] Build-Zustand konnte nicht gespeichert werden: ${e instanceof Error ? e.message : e}`);
+      });
     }
     const readOut = (rel: string) => files.get(rel)?.toString('utf8');
     const entries = readEntries(project.jobname, readOut);
@@ -363,22 +421,36 @@ export class BuildManager implements vscode.Disposable {
   /** Mirror <job>.toc and all .aux files into <dir>/.latex-build/, writing only what changed. */
   private async exportAux(project: Project, files: Map<string, Buffer>): Promise<void> {
     const base = path.join(project.dir, '.latex-build');
+    // The project folder may come from an untrusted repository: never follow links out of .latex-build.
+    let realBase: string;
+    try {
+      await fs.mkdir(base, { recursive: true });
+      realBase = await fs.realpath(base);
+      if (realBase !== path.join(await fs.realpath(project.dir), '.latex-build')) {
+        this.log.appendLine('[texpod] .latex-build ist ein Link, Export übersprungen');
+        return;
+      }
+    } catch (e) {
+      this.log.appendLine(`[texpod] ${base} nicht beschreibbar: ${e instanceof Error ? e.message : e}`);
+      return;
+    }
     let written = 0;
     for (const [name, data] of files) {
-      if (!(name.endsWith('.aux') || name === `${project.jobname}.toc`)) {
+      if (!(name.endsWith('.aux') || name === `${project.jobname}.toc`) || !isSafeRelPath(name)) {
         continue;
       }
-      const rel = path.posix.normalize(name);
-      if (rel.startsWith('..') || path.posix.isAbsolute(rel)) {
-        continue;
-      }
-      const target = path.join(base, ...rel.split('/'));
+      const target = path.join(base, ...name.split('/'));
       try {
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        const realDir = await fs.realpath(path.dirname(target));
+        const isLink = await fs.lstat(target).then((st) => st.isSymbolicLink(), () => false);
+        if ((realDir !== realBase && !realDir.startsWith(realBase + path.sep)) || isLink) {
+          continue;
+        }
         const old = await fs.readFile(target).catch(() => undefined);
         if (old && old.equals(data)) {
           continue;
         }
-        await fs.mkdir(path.dirname(target), { recursive: true });
         await fs.writeFile(target, data);
         written++;
       } catch (e) {
