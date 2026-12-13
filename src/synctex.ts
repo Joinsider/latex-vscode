@@ -1,4 +1,4 @@
-import { OUT } from './container';
+import { ExecResult, OUT } from './container';
 import { Project } from './builder';
 
 export interface PdfLocation {
@@ -41,15 +41,22 @@ function parseRecords(out: string): Record<string, string>[] {
   return records.filter((r) => Object.keys(r).length > 1);
 }
 
+/** Run synctex; if the container was removed for idleness meanwhile, build again first (that recreates it). */
+async function synctex(project: Project, args: string[]): Promise<ExecResult> {
+  const r = await project.container.exec(args, { cwd: OUT });
+  if (!project.container.lost || !project.rebuild) {
+    return r;
+  }
+  await project.rebuild();
+  return project.container.exec(args, { cwd: OUT });
+}
+
 /** Forward search: source line → PDF position (synctex runs inside the container). */
 export async function forward(project: Project, hostFile: string, line: number, column: number): Promise<PdfLocation[]> {
   const input = project.toContainer(hostFile);
   const candidates = [input, input.replace('/data/src/', '/data/src/./')];
   for (const file of candidates) {
-    const r = await project.container.exec(
-      ['synctex', 'view', '-i', `${line}:${column + 1}:${file}`, '-o', project.pdfContainerPath],
-      { cwd: OUT },
-    );
+    const r = await synctex(project, ['synctex', 'view', '-i', `${line}:${column + 1}:${file}`, '-o', project.pdfContainerPath]);
     const recs = parseRecords(r.stdout.toString())
       .filter((rec) => rec.Page)
       .map((rec) => ({
@@ -68,10 +75,7 @@ export async function forward(project: Project, hostFile: string, line: number, 
 
 /** Backward search: PDF position → source line. */
 export async function backward(project: Project, page: number, x: number, y: number): Promise<SourceLocation | undefined> {
-  const r = await project.container.exec(
-    ['synctex', 'edit', '-o', `${page}:${x.toFixed(2)}:${y.toFixed(2)}:${project.pdfContainerPath}`],
-    { cwd: OUT },
-  );
+  const r = await synctex(project, ['synctex', 'edit', '-o', `${page}:${x.toFixed(2)}:${y.toFixed(2)}:${project.pdfContainerPath}`]);
   const rec = parseRecords(r.stdout.toString()).find((x) => x.Input);
   if (!rec) {
     return undefined;

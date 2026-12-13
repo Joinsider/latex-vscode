@@ -33,6 +33,10 @@ export interface TexPodConfig {
   wordCount: boolean;
   outlineCommands: Record<string, number>;
   disableWorkshopAutoBuild: boolean;
+  /** Minutes without builds after which a container stops and removes itself (0 = never). */
+  idleMinutes: number;
+  stopOnExit: boolean;
+  allowNetwork: boolean;
 }
 
 export function getConfig(scope?: vscode.Uri): TexPodConfig {
@@ -59,6 +63,9 @@ export function getConfig(scope?: vscode.Uri): TexPodConfig {
     wordCount: c.get('wordCount.enabled', true),
     outlineCommands: c.get('outline.commands', {}),
     disableWorkshopAutoBuild: c.get('latexWorkshop.disableAutoBuild', true),
+    idleMinutes: Math.max(0, c.get('container.idleMinutes', 30)),
+    stopOnExit: c.get('container.stopOnExit', true),
+    allowNetwork: c.get('container.allowNetwork', false),
   };
 }
 

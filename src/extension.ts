@@ -3,6 +3,8 @@ import * as path from 'node:path';
 import { execFile } from 'node:child_process';
 import { BuildManager, BuildResult, Project } from './builder';
 import { DEFAULT_IMAGES, getConfig, hostArch, ImageProfile, resolveImage } from './config';
+import { listContainers, runEngine } from './container';
+import { StateCache } from './stateCache';
 import { OutlineProvider } from './outline';
 import { PreviewManager } from './preview';
 import { findRoot, pickRoot, setLastRoot } from './root';
@@ -13,9 +15,15 @@ import { SymbolsViewProvider } from './symbolsView';
 
 const BUILD_TRIGGER = /\.(tex|bib|sty|cls|bst|png|jpe?g|pdf|eps|svg|tikz|pgf|csv|dat)$/i;
 
+/** For deactivate(): stops this window's containers. */
+let activeBuilds: BuildManager | undefined;
+
 export function activate(context: vscode.ExtensionContext): void {
   const log = vscode.window.createOutputChannel('TeX Pod');
-  const builds = new BuildManager(log);
+  const state = new StateCache(path.join(context.globalStorageUri.fsPath, 'state'));
+  void state.prune();
+  const builds = new BuildManager(log, state);
+  activeBuilds = builds;
   const preview = new PreviewManager(context, builds);
   const sectionNumbers = new SectionNumbers(builds);
   const sectionHints = new SectionHintsProvider(sectionNumbers);
@@ -204,6 +212,8 @@ export function activate(context: vscode.ExtensionContext): void {
       e.affectsConfiguration('texpod.containerEngine') ||
       e.affectsConfiguration('texpod.platform') ||
       e.affectsConfiguration('texpod.syncExclude') ||
+      e.affectsConfiguration('texpod.container.idleMinutes') ||
+      e.affectsConfiguration('texpod.container.allowNetwork') ||
       e.affectsConfiguration('texpod.rootFile')
     ) {
       const current = preview.current?.root;
@@ -271,10 +281,45 @@ export function activate(context: vscode.ExtensionContext): void {
     preview.highlight(locs);
   });
   reg('texpod.stopContainer', async () => {
-    for (const p of builds.all) {
-      await p.container.stop();
-    }
+    await builds.stopAll();
     void vscode.window.showInformationMessage('TeX Pod: Container gestoppt.');
+  });
+  reg('texpod.cleanupContainers', async () => {
+    const engine = getConfig().engine;
+    let containers: string[];
+    try {
+      containers = await listContainers(engine);
+    } catch (e) {
+      void vscode.window.showErrorMessage(`TeX Pod: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    const withState = 'Container und Build-Zustand';
+    const choice = await vscode.window.showWarningMessage(
+      `TeX Pod: ${containers.length} Container aller Projekte entfernen? ` +
+        'Mit Build-Zustand baut der nächste Build jedes Projekts vollständig (mehrere LaTeX-Läufe).',
+      { modal: true },
+      'Nur Container',
+      withState,
+    );
+    if (!choice) {
+      return;
+    }
+    if (builds.isBuilding) {
+      await builds.cancel();
+    }
+    if (containers.length) {
+      await runEngine(engine, ['rm', '-f', '-v', ...containers]);
+    }
+    if (choice === withState) {
+      await state.clear();
+    }
+    for (const c of builds.containers) {
+      c.invalidate();
+    }
+    for (const p of builds.all) {
+      p.sync.reset();
+    }
+    void vscode.window.showInformationMessage('TeX Pod: Aufgeräumt.');
   });
   reg('texpod.removeContainer', async () => {
     const p = await projectFor();
@@ -282,14 +327,15 @@ export function activate(context: vscode.ExtensionContext): void {
       return;
     }
     const ok = await vscode.window.showWarningMessage(
-      `Container ${p.container.name} und Volume ${p.container.volume} entfernen? Der nächste Build kopiert alles neu.`,
+      `Container ${p.container.name} und gespeicherten Build-Zustand entfernen? Der nächste Build kopiert alles neu und baut vollständig.`,
       { modal: true },
       'Entfernen',
     );
     if (ok === 'Entfernen') {
       await p.container.remove();
+      await state.delete(p.container.name);
       p.sync.reset();
-      void vscode.window.showInformationMessage('TeX Pod: Container und Volume entfernt.');
+      void vscode.window.showInformationMessage('TeX Pod: Container und Build-Zustand entfernt.');
     }
   });
   reg('texpod.selectImage', async () => {
@@ -396,6 +442,9 @@ async function configureLatexWorkshop(): Promise<void> {
   void vscode.window.setStatusBarMessage('TeX Pod: Auto-Build von LaTeX Workshop in diesem Workspace abgeschaltet', 5000);
 }
 
-export function deactivate(): void {
-  // Containers are kept running on purpose so the next session starts instantly.
+export async function deactivate(): Promise<void> {
+  // The volumes keep the project files, so the next session only pays the container start.
+  if (activeBuilds && getConfig().stopOnExit) {
+    await activeBuilds.stopAll();
+  }
 }
