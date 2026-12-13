@@ -13,6 +13,7 @@ Baut LaTeX-Projekte in einem **Podman- oder Docker-Container** (TeX Live) und ze
 | **Problems-Panel** | Fehler und Warnungen aus dem Log erscheinen an der richtigen Zeile der richtigen Datei (auch in `\input`-Dateien). |
 | **Gliederung + Wortzahl** | Eigene Ansicht in der Seitenleiste (auch für eigene Makros wie `\Sec`). Seitenzahl und `texcount`-Wortzahl stehen in der Statusleiste. |
 | **Seitenlimit** | `% !TeX maxpages = 4` in der Haupt-Datei (oder `texpod.maxPages`) warnt, sobald das PDF zu lang wird. |
+| **Abschnittsnummern** | Die Nummer aus dem PDF steht grau vor jeder Überschrift im Editor (`\section{` **3.2** `Methodik}`) und in der Gliederung. Funktioniert über `\include`-Kapitel hinweg und mit eigenen Makros. Stand ist immer der letzte Build. |
 | **Hilfsdateien für andere Tools** | Nach jedem Build liegen `<job>.toc` und alle `.aux`-Dateien in `.latex-build/` neben der Haupt-Datei. Extensions wie *LaTeX Section Number Hints* finden dort die kompilierten Abschnittsnummern ohne Konfiguration. Abschaltbar mit `texpod.exportAuxFiles`; `.latex-build` gehört in die `.gitignore`. |
 | **Symbole & Formeln** | Button links in der Activity Bar: rund 370 Symbole und 37 Vorlagen, Suche auf Deutsch, Englisch und per Unicode (`pfeil`, `summe`, `≤`), eigene Makros aus der Präambel und eine Live-Vorschau der Formel unter dem Cursor (KaTeX). Fehlende Pakete werden auf Wunsch per `\usepackage` ergänzt. |
 

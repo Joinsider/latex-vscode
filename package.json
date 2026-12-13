@@ -2,7 +2,7 @@
   "name": "texpod",
   "displayName": "TeX Pod – LaTeX mit Podman",
   "description": "Baut LaTeX-Projekte in einem Podman- oder Docker-Container (TeX Live), ohne lokale TeX-Installation, und zeigt das PDF live neben dem Editor, mit SyncTeX, Fehlern im Problems-Panel, Gliederung, Wortzahl und Symbol-Suche.",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "publisher": "Joinside",
   "license": "MIT",
   "repository": {
@@ -292,6 +292,16 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Nach jedem Build `<job>.toc` und alle `.aux`-Dateien (auch die von `\\include`) nach `.latex-build/` neben der Haupt-Datei kopieren. Damit können andere Extensions (z. B. *LaTeX Section Number Hints*) die kompilierten Nummern lesen. `.latex-build` gehört in die `.gitignore`."
+        },
+        "texpod.sectionNumbers.editor": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Die Nummer aus dem PDF (z. B. `3.2`) als Inlay Hint vor jede Überschrift im Editor schreiben. Stand des letzten Builds. Ist die Extension *LaTeX Section Number Hints* aktiv, überlässt TeX Pod ihr die Hints. Eigene Makros aus `texpod.outline.commands` werden erkannt."
+        },
+        "texpod.sectionNumbers.outline": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Die Nummern aus dem PDF auch in der TeX-Pod-Gliederung anzeigen."
         },
         "texpod.syncExclude": {
           "type": "array",

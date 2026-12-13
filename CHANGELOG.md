@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3
+
+- Abschnittsnummern aus dem PDF (z. B. `3.2`) als Inlay Hints vor den Überschriften im Editor, auch für `\include`-Kapitel und eigene Makros aus `texpod.outline.commands` (`texpod.sectionNumbers.editor`)
+- Dieselben Nummern in der TeX-Pod-Gliederung (`texpod.sectionNumbers.outline`)
+- Nach einem Neustart erscheinen die Nummern schon vor dem ersten Build, aus `.latex-build/`
+- Ist die Extension *LaTeX Section Number Hints* aktiv, überlässt TeX Pod ihr die Hints im Editor
+
 ## 0.1.2
 
 - `.toc` und `.aux` (inkl. `\include`-Kapitel) werden nach jedem Build nach `.latex-build/` exportiert, damit andere Extensions sie lesen können (`texpod.exportAuxFiles`, Standard an)

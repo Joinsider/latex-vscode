@@ -3,6 +3,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { getConfig } from './config';
 import { findRoot } from './root';
+import type { SectionNumbers } from './sectionHints';
+import { kindForLevel, matchHeadings } from './sectionNumbers';
 
 interface Node {
   title: string;
@@ -11,6 +13,10 @@ interface Node {
   line: number;
   kind: 'section' | 'file';
   children: Node[];
+  /** TOC kind and title (short title if given) for matching; unset for starred headings. */
+  toc?: { kind: string; title: string };
+  /** Compiled number from the last build. */
+  number?: string;
 }
 
 function readText(file: string): string | undefined {
@@ -65,10 +71,13 @@ function cleanTitle(t: string): string {
     .trim();
 }
 
-export function parseOutline(root: string, commands: Record<string, number>): { sections: Node[]; files: Node[] } {
+export function parseOutline(
+  root: string,
+  commands: Record<string, number>,
+): { sections: Node[]; files: Node[]; flat: Node[] } {
   const names = Object.keys(commands).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const sectionRe = names.length
-    ? new RegExp(`\\\\(${names.join('|')})(\\*?)\\s*(?:\\[[^\\]]*\\]\\s*)?\\{`, 'g')
+    ? new RegExp(`\\\\(${names.join('|')})(\\*?)\\s*(?:\\[([^\\]]*)\\]\\s*)?\\{`, 'g')
     : undefined;
   const includeRe = /\\(?:input|include|subfile|import\{[^}]*\})\s*\{([^}]+)\}/g;
   const flat: Node[] = [];
@@ -103,11 +112,21 @@ export function parseOutline(root: string, commands: Record<string, number>): { 
           const rest = line.slice(braceIdx) + '\n' + lines.slice(ln + 1, ln + 4).join('\n');
           const title = group(rest, 0);
           const lineNo = ln;
+          const tocKind = kindForLevel(commands[cmd]);
+          const toc = !m[2] && tocKind && title !== undefined ? { kind: tocKind, title: m[3] ?? title } : undefined;
           if (title !== undefined) {
             events.push({
               idx: m.index,
               run: () =>
-                flat.push({ title: cleanTitle(title) || `\\${cmd}`, level: commands[cmd], file, line: lineNo, kind: 'section', children: [] }),
+                flat.push({
+                  title: cleanTitle(title) || `\\${cmd}`,
+                  level: commands[cmd],
+                  file,
+                  line: lineNo,
+                  kind: 'section',
+                  children: [],
+                  toc,
+                }),
             });
           }
         }
@@ -143,7 +162,7 @@ export function parseOutline(root: string, commands: Record<string, number>): { 
     (stack.length ? stack[stack.length - 1].children : top).push(n);
     stack.push(n);
   }
-  return { sections: top, files };
+  return { sections: top, files, flat };
 }
 
 export class OutlineProvider implements vscode.TreeDataProvider<Node>, vscode.Disposable {
@@ -155,7 +174,7 @@ export class OutlineProvider implements vscode.TreeDataProvider<Node>, vscode.Di
   private rootFile?: string;
   view?: vscode.TreeView<Node>;
 
-  constructor() {
+  constructor(private readonly numbers?: SectionNumbers) {
     this.disposables.push(
       vscode.window.onDidChangeActiveTextEditor(() => this.schedule()),
       vscode.workspace.onDidSaveTextDocument(() => this.schedule()),
@@ -165,11 +184,14 @@ export class OutlineProvider implements vscode.TreeDataProvider<Node>, vscode.Di
         }
       }),
       vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration('texpod.outline')) {
+        if (e.affectsConfiguration('texpod.outline') || e.affectsConfiguration('texpod.sectionNumbers')) {
           this.schedule();
         }
       }),
     );
+    if (numbers) {
+      this.disposables.push(numbers.onDidChange(() => this.schedule(0)));
+    }
     this.schedule(0);
   }
 
@@ -188,7 +210,14 @@ export class OutlineProvider implements vscode.TreeDataProvider<Node>, vscode.Di
     }
     this.rootFile = root;
     const cfg = getConfig(vscode.Uri.file(root));
-    const { sections, files } = parseOutline(root, cfg.outlineCommands);
+    const { sections, files, flat } = parseOutline(root, cfg.outlineCommands);
+    const entries = cfg.sectionNumbersOutline ? this.numbers?.entries(root) : undefined;
+    if (entries?.length) {
+      const numbered = flat.filter((n) => n.toc).map((n) => ({ ...n.toc!, node: n }));
+      for (const { heading, entry } of matchHeadings(numbered, entries)) {
+        heading.node.number = entry.number;
+      }
+    }
     this.roots = sections.length ? sections : files;
     if (this.view) {
       this.view.description = path.basename(root);
@@ -201,7 +230,7 @@ export class OutlineProvider implements vscode.TreeDataProvider<Node>, vscode.Di
 
   getTreeItem(n: Node): vscode.TreeItem {
     const item = new vscode.TreeItem(
-      n.title,
+      n.number ? `${n.number}  ${n.title}` : n.title,
       n.children.length ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.None,
     );
     item.iconPath = new vscode.ThemeIcon(n.kind === 'file' ? 'file' : n.level <= 1 ? 'symbol-namespace' : 'symbol-key');

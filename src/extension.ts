@@ -6,6 +6,7 @@ import { DEFAULT_IMAGES, getConfig, hostArch, ImageProfile, resolveImage } from 
 import { OutlineProvider } from './outline';
 import { PreviewManager } from './preview';
 import { findRoot, pickRoot, setLastRoot } from './root';
+import { SectionHintsProvider, SectionNumbers } from './sectionHints';
 import { forward } from './synctex';
 import { Overlay } from './sync';
 import { SymbolsViewProvider } from './symbolsView';
@@ -16,7 +17,9 @@ export function activate(context: vscode.ExtensionContext): void {
   const log = vscode.window.createOutputChannel('TeX Pod');
   const builds = new BuildManager(log);
   const preview = new PreviewManager(context, builds);
-  const outline = new OutlineProvider();
+  const sectionNumbers = new SectionNumbers(builds);
+  const sectionHints = new SectionHintsProvider(sectionNumbers);
+  const outline = new OutlineProvider(sectionNumbers);
   const symbols = new SymbolsViewProvider(context);
   const outlineView = vscode.window.createTreeView('texpod.outline', { treeDataProvider: outline, showCollapseAll: true });
   outline.view = outlineView;
@@ -347,13 +350,19 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     await cfg.update('imageProfile', pick.value, vscode.ConfigurationTarget.Global);
   });
-  reg('texpod.outline.refresh', () => outline.refresh());
+  reg('texpod.outline.refresh', () => {
+    sectionNumbers.refresh();
+    return outline.refresh();
+  });
   reg('texpod.symbols.focus', () => symbols.focusSearch());
 
   context.subscriptions.push(
     log,
     builds,
     preview,
+    sectionNumbers,
+    sectionHints,
+    vscode.languages.registerInlayHintsProvider({ language: 'latex', scheme: 'file' }, sectionHints),
     outline,
     outlineView,
     symbols,
