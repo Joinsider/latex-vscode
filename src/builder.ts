@@ -234,11 +234,18 @@ export class BuildManager implements vscode.Disposable {
       return { project, ok: false, cancelled: true, seconds: (Date.now() - started) / 1000, errors: 0, warnings: 0 };
     }
 
-    // 3. Fetch PDF and log in a single round trip.
+    // 3. Fetch PDF and log (plus .toc/.aux for other tools) in a single round trip.
+    const job = shellQuote(project.jobname);
     const fetch = await project.container.sh(
-      `cd ${OUT} && tar -cf - ${shellQuote(project.jobname + '.pdf')} ${shellQuote(project.jobname + '.log')} 2>/dev/null; true`,
+      cfg.exportAuxFiles
+        ? `cd ${OUT} && find . -type f \\( -path ./${job}.pdf -o -path ./${job}.log -o -path ./${job}.toc -o -name '*.aux' \\) ` +
+            `-exec tar -cf - {} + 2>/dev/null; true`
+        : `cd ${OUT} && tar -cf - ${job}.pdf ${job}.log 2>/dev/null; true`,
     );
     const files = readTar(fetch.stdout);
+    if (cfg.exportAuxFiles) {
+      await this.exportAux(project, files);
+    }
     const pdf = files.get(`${project.jobname}.pdf`);
     const logText = files.get(`${project.jobname}.log`)?.toString('utf8') ?? '';
     const parsed = parseLog(logText);
@@ -331,6 +338,36 @@ export class BuildManager implements vscode.Disposable {
       this.diagnostics.set(vscode.Uri.file(file), diags);
     }
     return { errors, warnings };
+  }
+
+  /** Mirror <job>.toc and all .aux files into <dir>/.latex-build/, writing only what changed. */
+  private async exportAux(project: Project, files: Map<string, Buffer>): Promise<void> {
+    const base = path.join(project.dir, '.latex-build');
+    let written = 0;
+    for (const [name, data] of files) {
+      if (!(name.endsWith('.aux') || name === `${project.jobname}.toc`)) {
+        continue;
+      }
+      const rel = path.posix.normalize(name);
+      if (rel.startsWith('..') || path.posix.isAbsolute(rel)) {
+        continue;
+      }
+      const target = path.join(base, ...rel.split('/'));
+      try {
+        const old = await fs.readFile(target).catch(() => undefined);
+        if (old && old.equals(data)) {
+          continue;
+        }
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        await fs.writeFile(target, data);
+        written++;
+      } catch (e) {
+        this.log.appendLine(`[texpod] ${target} konnte nicht geschrieben werden: ${e instanceof Error ? e.message : e}`);
+      }
+    }
+    if (written) {
+      this.log.appendLine(`[texpod] ${written} Hilfsdatei(en) nach .latex-build/ exportiert`);
+    }
   }
 
   private async countWords(project: Project): Promise<void> {

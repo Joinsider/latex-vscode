@@ -2,7 +2,7 @@
   "name": "texpod",
   "displayName": "TeX Pod – LaTeX mit Podman",
   "description": "Baut LaTeX-Projekte in einem Podman- oder Docker-Container (TeX Live), ohne lokale TeX-Installation, und zeigt das PDF live neben dem Editor, mit SyncTeX, Fehlern im Problems-Panel, Gliederung, Wortzahl und Symbol-Suche.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "publisher": "Joinside",
   "license": "MIT",
   "repository": {
@@ -287,6 +287,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Das fertige PDF neben die Haupt-Datei kopieren. Sonst liegt es nur im Extension-Speicher."
+        },
+        "texpod.exportAuxFiles": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Nach jedem Build `<job>.toc` und alle `.aux`-Dateien (auch die von `\\include`) nach `.latex-build/` neben der Haupt-Datei kopieren. Damit können andere Extensions (z. B. *LaTeX Section Number Hints*) die kompilierten Nummern lesen. `.latex-build` gehört in die `.gitignore`."
         },
         "texpod.syncExclude": {
           "type": "array",

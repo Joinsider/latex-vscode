@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2
+
+- `.toc` und `.aux` (inkl. `\include`-Kapitel) werden nach jedem Build nach `.latex-build/` exportiert, damit andere Extensions sie lesen können (`texpod.exportAuxFiles`, Standard an)
+
+## 0.1.1
+
+- Überarbeitetes Extension-Icon
+
 ## 0.1.0
 
 Erste veröffentlichte Version.

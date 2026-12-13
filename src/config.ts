@@ -22,6 +22,7 @@ export interface TexPodConfig {
   autoBuildDelay: number;
   openPreviewOnBuild: boolean;
   copyPdfToWorkspace: boolean;
+  exportAuxFiles: boolean;
   syncExclude: string[];
   darkMode: 'auto' | 'on' | 'off';
   showBoxWarnings: boolean;
@@ -44,6 +45,7 @@ export function getConfig(scope?: vscode.Uri): TexPodConfig {
     autoBuildDelay: c.get('autoBuildDelay', 300),
     openPreviewOnBuild: c.get('openPreviewOnBuild', true),
     copyPdfToWorkspace: c.get('copyPdfToWorkspace', true),
+    exportAuxFiles: c.get('exportAuxFiles', true),
     syncExclude: c.get('syncExclude', []),
     darkMode: c.get('preview.darkMode', 'off'),
     showBoxWarnings: c.get('problems.showBoxWarnings', false),
