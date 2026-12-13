@@ -2,7 +2,7 @@
   "name": "texpod",
   "displayName": "TeX Pod – LaTeX mit Podman",
   "description": "Baut LaTeX-Projekte in einem Podman- oder Docker-Container (TeX Live), ohne lokale TeX-Installation, und zeigt das PDF live neben dem Editor, mit SyncTeX, Fehlern im Problems-Panel, Gliederung, Wortzahl und Symbol-Suche.",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "publisher": "Joinside",
   "license": "MIT",
   "repository": {
@@ -302,6 +302,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Die Nummern aus dem PDF auch in der TeX-Pod-Gliederung anzeigen."
+        },
+        "texpod.referenceHints": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Nummern aus dem PDF als Inlay Hints hinter `\\label{…}` und Verweisen: `\\ref`, `\\autoref`, `\\cref` → `3.2`, `\\eqref` → `(3.1)`, `\\pageref` → `S. 17`, `\\nameref` → Titel. Unbekannte Labels zeigen wie im PDF `??`. Stand des letzten Builds."
         },
         "texpod.syncExclude": {
           "type": "array",

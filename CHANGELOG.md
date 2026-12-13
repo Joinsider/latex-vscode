@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+
+- Nummern hinter `\label` und Verweisen: `\ref`/`\autoref`/`\cref` → `3.2`, `\eqref` → `(3.1)`, `\pageref` → `S. 17`, `\nameref` → Titel; unbekannte Labels zeigen `??`. Tooltip mit Typ, Seite und Titel (`texpod.referenceHints`)
+
 ## 0.1.3
 
 - Abschnittsnummern aus dem PDF (z. B. `3.2`) als Inlay Hints vor den Überschriften im Editor, auch für `\include`-Kapitel und eigene Makros aus `texpod.outline.commands` (`texpod.sectionNumbers.editor`)

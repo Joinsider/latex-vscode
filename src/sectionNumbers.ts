@@ -168,6 +168,154 @@ export function readEntries(jobname: string, read: (rel: string) => string | und
   return aux === undefined ? undefined : parseAux(aux, read, new Set([`${jobname}.aux`]));
 }
 
+export interface LabelInfo {
+  number: string;
+  page: string;
+  /** Heading or caption text (hyperref only). */
+  title?: string;
+  /** Counter type, e.g. figure, equation (from the hyperref anchor or cleveref). */
+  type?: string;
+}
+
+/** All `\newlabel` entries from `<job>.aux` and its `\@input` children. */
+export function parseLabels(
+  main: string,
+  read: (rel: string) => string | undefined,
+  labels = new Map<string, LabelInfo>(),
+  visited = new Set<string>(),
+): Map<string, LabelInfo> {
+  const crefTypes = new Map<string, string>();
+  const pattern = /\\(newlabel|@input)(?![a-zA-Z@])/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(main)) !== null) {
+    const nameGroup = readBraceGroup(main, pattern.lastIndex);
+    if (!nameGroup) {
+      continue;
+    }
+    pattern.lastIndex = nameGroup.end;
+    const name = main.slice(nameGroup.contentStart, nameGroup.contentEnd).trim();
+    if (match[1] === '@input') {
+      if (!visited.has(name)) {
+        visited.add(name);
+        const child = read(name);
+        if (child !== undefined) {
+          parseLabels(child, read, labels, visited);
+        }
+      }
+      continue;
+    }
+    const value = readBraceGroup(main, nameGroup.end);
+    if (!value) {
+      continue;
+    }
+    pattern.lastIndex = value.end;
+    const fields: string[] = [];
+    for (let g = readBraceGroup(main, value.contentStart); g && g.end <= value.contentEnd; g = readBraceGroup(main, g.end)) {
+      fields.push(main.slice(g.contentStart, g.contentEnd));
+    }
+    if (name.endsWith('@cref')) {
+      const type = /^\[([^\]]*)\]/.exec(fields[0] ?? '')?.[1];
+      if (type) {
+        crefTypes.set(name.slice(0, -5), type);
+      }
+      continue;
+    }
+    if (fields.length < 2) {
+      continue;
+    }
+    const anchorType = /^([a-zA-Z]+)\./.exec(fields[3] ?? '')?.[1];
+    labels.set(name, {
+      number: cleanNumber(fields[0]),
+      page: cleanNumber(fields[1]),
+      title: fields[2] ? cleanNumber(fields[2]) || undefined : undefined,
+      type: anchorType,
+    });
+  }
+  for (const [name, type] of crefTypes) {
+    const info = labels.get(name);
+    if (info && !info.type) {
+      info.type = type;
+    }
+  }
+  return labels;
+}
+
+/** Labels of `<job>.aux` (and `\include` children), or undefined without an .aux. */
+export function readLabels(jobname: string, read: (rel: string) => string | undefined): Map<string, LabelInfo> | undefined {
+  const aux = read(`${jobname}.aux`);
+  return aux === undefined ? undefined : parseLabels(aux, read, new Map(), new Set([`${jobname}.aux`]));
+}
+
+function cleanNumber(text: string): string {
+  return text
+    .replace(/\\[a-zA-Z@]+\*?\s*/g, '')
+    .replace(/[{}]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export type RefKind = 'label' | 'ref' | 'eqref' | 'pageref' | 'nameref';
+
+export interface SourceRef {
+  kind: RefKind;
+  command: string;
+  keys: string[];
+  /** Offset just after the closing brace. */
+  end: number;
+}
+
+const REF_COMMANDS: Record<string, RefKind> = {
+  label: 'label',
+  ref: 'ref',
+  autoref: 'ref',
+  Autoref: 'ref',
+  cref: 'ref',
+  Cref: 'ref',
+  vref: 'ref',
+  Vref: 'ref',
+  labelcref: 'ref',
+  subref: 'ref',
+  eqref: 'eqref',
+  pageref: 'pageref',
+  cpageref: 'pageref',
+  Cpageref: 'pageref',
+  vpageref: 'pageref',
+  nameref: 'nameref',
+  Nameref: 'nameref',
+};
+
+/** `\label{…}` and reference commands (`\ref`, `\eqref`, `\cref{a,b}` …) in a source text. */
+export function parseRefs(source: string): SourceRef[] {
+  const text = stripComments(source);
+  const pattern = new RegExp(`\\\\(${Object.keys(REF_COMMANDS).join('|')})(?![a-zA-Z@])\\*?`, 'g');
+  const refs: SourceRef[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null) {
+    let index = skipWhitespace(text, pattern.lastIndex);
+    if (text[index] === '[') {
+      const opt = readGroup(text, index, '[', ']');
+      if (!opt) {
+        continue;
+      }
+      index = skipWhitespace(text, opt.end);
+    }
+    const group = text[index] === '{' ? readGroup(text, index, '{', '}') : undefined;
+    if (!group) {
+      continue;
+    }
+    pattern.lastIndex = group.end;
+    const keys = text
+      .slice(group.contentStart, group.contentEnd)
+      .split(',')
+      .map((k) => k.trim())
+      .filter(Boolean);
+    if (keys.length) {
+      refs.push({ kind: REF_COMMANDS[match[1]], command: match[1], keys, end: group.end });
+    }
+  }
+  return refs;
+}
+
 export interface Match<T> {
   heading: T;
   entry: TocEntry;

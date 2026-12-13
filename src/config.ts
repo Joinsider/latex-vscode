@@ -25,6 +25,7 @@ export interface TexPodConfig {
   exportAuxFiles: boolean;
   sectionNumbersEditor: boolean;
   sectionNumbersOutline: boolean;
+  referenceHints: boolean;
   syncExclude: string[];
   darkMode: 'auto' | 'on' | 'off';
   showBoxWarnings: boolean;
@@ -50,6 +51,7 @@ export function getConfig(scope?: vscode.Uri): TexPodConfig {
     exportAuxFiles: c.get('exportAuxFiles', true),
     sectionNumbersEditor: c.get('sectionNumbers.editor', true),
     sectionNumbersOutline: c.get('sectionNumbers.outline', true),
+    referenceHints: c.get('referenceHints', true),
     syncExclude: c.get('syncExclude', []),
     darkMode: c.get('preview.darkMode', 'off'),
     showBoxWarnings: c.get('problems.showBoxWarnings', false),
