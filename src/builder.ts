@@ -5,6 +5,7 @@ import { EngineError, OUT, ProjectContainer, SRC } from './container';
 import { engineFlavor, getConfig, resolveImage } from './config';
 import { LogMessage, parseLog } from './logParser';
 import { readMagicMaxPages } from './root';
+import { LabelInfo, readEntries, readLabels, TocEntry } from './sectionNumbers';
 import { Overlay, ProjectSync, shellQuote } from './sync';
 import { readTar } from './tar';
 
@@ -22,6 +23,10 @@ export class Project {
   lastPdf?: Buffer;
   lastPages?: number;
   lastWords?: number;
+  /** Compiled section numbers from the last build that produced a .toc/.aux. */
+  tocEntries?: TocEntry[];
+  /** \label → number/page from the last build that produced an .aux. */
+  labels?: Map<string, LabelInfo>;
 
   constructor(readonly root: string, log: vscode.OutputChannel) {
     const cfg = getConfig(vscode.Uri.file(root));
@@ -98,6 +103,11 @@ export class BuildManager implements vscode.Disposable {
       this.projects.set(root, p);
     }
     return p;
+  }
+
+  /** An existing project for this root, without creating one. */
+  find(root: string): Project | undefined {
+    return this.projects.get(root);
   }
 
   get all(): Project[] {
@@ -236,8 +246,9 @@ export class BuildManager implements vscode.Disposable {
 
     // 3. Fetch PDF and log (plus .toc/.aux for other tools) in a single round trip.
     const job = shellQuote(project.jobname);
+    const withAux = cfg.exportAuxFiles || cfg.sectionNumbersEditor || cfg.sectionNumbersOutline || cfg.referenceHints;
     const fetch = await project.container.sh(
-      cfg.exportAuxFiles
+      withAux
         ? `cd ${OUT} && find . -type f \\( -path ./${job}.pdf -o -path ./${job}.log -o -path ./${job}.toc -o -name '*.aux' \\) ` +
             `-exec tar -cf - {} + 2>/dev/null; true`
         : `cd ${OUT} && tar -cf - ${job}.pdf ${job}.log 2>/dev/null; true`,
@@ -245,6 +256,15 @@ export class BuildManager implements vscode.Disposable {
     const files = readTar(fetch.stdout);
     if (cfg.exportAuxFiles) {
       await this.exportAux(project, files);
+    }
+    const readOut = (rel: string) => files.get(rel)?.toString('utf8');
+    const entries = readEntries(project.jobname, readOut);
+    if (entries) {
+      project.tocEntries = entries;
+    }
+    const labels = readLabels(project.jobname, readOut);
+    if (labels) {
+      project.labels = labels;
     }
     const pdf = files.get(`${project.jobname}.pdf`);
     const logText = files.get(`${project.jobname}.log`)?.toString('utf8') ?? '';

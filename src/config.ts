@@ -23,6 +23,9 @@ export interface TexPodConfig {
   openPreviewOnBuild: boolean;
   copyPdfToWorkspace: boolean;
   exportAuxFiles: boolean;
+  sectionNumbersEditor: boolean;
+  sectionNumbersOutline: boolean;
+  referenceHints: boolean;
   syncExclude: string[];
   darkMode: 'auto' | 'on' | 'off';
   showBoxWarnings: boolean;
@@ -46,6 +49,9 @@ export function getConfig(scope?: vscode.Uri): TexPodConfig {
     openPreviewOnBuild: c.get('openPreviewOnBuild', true),
     copyPdfToWorkspace: c.get('copyPdfToWorkspace', true),
     exportAuxFiles: c.get('exportAuxFiles', true),
+    sectionNumbersEditor: c.get('sectionNumbers.editor', true),
+    sectionNumbersOutline: c.get('sectionNumbers.outline', true),
+    referenceHints: c.get('referenceHints', true),
     syncExclude: c.get('syncExclude', []),
     darkMode: c.get('preview.darkMode', 'off'),
     showBoxWarnings: c.get('problems.showBoxWarnings', false),
